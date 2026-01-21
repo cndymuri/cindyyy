@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>DTSC6017001 - RideSharing DApp</title>
+    <script src="https://cdn.jsdelivr.net/npm/web3@1.8.1/dist/web3.min.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        .card { border: 1px solid #ccc; padding: 15px; margin-bottom: 10px; border-radius: 8px; }
+        .status { font-weight: bold; color: blue; }
+    </style>
+</head>
+<body>
+    <h1>Ride-Sharing Terdesentralisasi</h1>
+    <div class="card">
+        <p>Wallet: <span id="acc">Not Connected</span></p>
+        <p>Network: <span id="net">Sepolia</span></p> 
+        <button onclick="connect()">Connect MetaMask</button>
+    </div>
+
+    <div class="card">
+        <h3>Aksi Utama</h3>
+        <button onclick="register()">Register Driver</button>
+        <button onclick="request()">Request Ride</button>
+        <button onclick="loadRides()">Refresh List (Muat Pesanan)</button>
+    </div>
+
+    <div id="rideList"></div> 
+
+    <script>
+        let web3;
+        let contract;
+        // Alamat kontrak Anda dari Sepolia
+        const address = "0xD1ce228D22687FF7B34467f0d8d067c9502208B2"; 
+        const abi = [
+            // ... (ABI tetap sama seperti yang Anda miliki) ...
+            {"inputs":[{"internalType":"uint256","name":"_rideId","type":"uint256"}],"name":"acceptRide","outputs":[],"stateMutability":"nonpayable","type":"function"},
+            {"inputs":[{"internalType":"uint256","name":"_rideId","type":"uint256"}],"name":"completeRide","outputs":[],"stateMutability":"nonpayable","type":"function"},
+            {"inputs":[{"internalType":"uint256","name":"_rideId","type":"uint256"}],"name":"confirmArrival","outputs":[],"stateMutability":"nonpayable","type":"function"},
+            {"inputs":[{"internalType":"address","name":"","type":"address"}],"name":"drivers","outputs":[{"internalType":"string","name":"name","type":"string"},{"internalType":"string","name":"plateNumber","type":"string"},{"internalType":"uint256","name":"rate","type":"uint256"},{"internalType":"bool","name":"isRegistered","type":"bool"}],"stateMutability":"view","type":"function"},
+            {"inputs":[{"internalType":"uint256","name":"_rideId","type":"uint256"}],"name":"fundRide","outputs":[],"stateMutability":"payable","type":"function"},
+            {"inputs":[{"internalType":"string","name":"_name","type":"string"},{"internalType":"string","name":"_plate","type":"string"},{"internalType":"uint256","name":"_rate","type":"uint256"}],"name":"registerDriver","outputs":[],"stateMutability":"nonpayable","type":"function"},
+            {"inputs":[{"internalType":"string","name":"_pickup","type":"string"},{"internalType":"string","name":"_destination","type":"string"},{"internalType":"uint256","name":"_amount","type":"uint256"}],"name":"requestRide","outputs":[],"stateMutability":"nonpayable","type":"function"},
+            {"inputs":[{"internalType":"uint256","name":"","type":"uint256"}],"name":"rides","outputs":[{"internalType":"address","name":"passenger","type":"address"},{"internalType":"address","name":"driver","type":"address"},{"internalType":"uint256","name":"amount","type":"uint256"},{"internalType":"uint8","name":"status","type":"uint8"},{"internalType":"string","name":"pickup","type":"string"},{"internalType":"string","name":"destination","type":"string"}],"stateMutability":"view","type":"function"}
+        ];
+
+        async function connect() {
+            if (window.ethereum) {
+                try {
+                    web3 = new Web3(window.ethereum);
+                    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                    document.getElementById('acc').innerText = accounts[0];
+                    contract = new web3.eth.Contract(abi, address);
+                    alert("Dompet Terhubung!");
+                } catch (error) {
+                    alert("Koneksi ditolak.");
+                }
+            } else {
+                alert("Silakan instal MetaMask!");
+            }
+        }
+
+        async function register() {
+            if(!contract) return alert("Hubungkan wallet dulu!");
+            const name = prompt("Nama Pengemudi:");
+            const plate = prompt("Plat Nomor:");
+            const rate = prompt("Tarif (Wei):");
+            const accounts = await web3.eth.getAccounts();
+            await contract.methods.registerDriver(name, plate, rate).send({ from: accounts[0] });
+            alert("Registrasi Berhasil!");
+        }
+
+        async function request() {
+            if(!contract) return alert("Hubungkan wallet dulu!");
+            const pickup = prompt("Lokasi Jemput:");
+            const dest = prompt("Tujuan:");
+            const amount = prompt("Harga (Wei):");
+            const accounts = await web3.eth.getAccounts();
+            await contract.methods.requestRide(pickup, dest, amount).send({ from: accounts[0] });
+            alert("Pesanan Dibuat!");
+        }
+
+        async function loadRides() {
+            if(!contract) return alert("Hubungkan wallet dulu!");
+            // Karena getRideCount tidak ada di ABI Anda, kita coba manual atau limit tertentu
+            let html = "<h3>Daftar Pesanan:</h3>";
+            try {
+                for(let i=0; i<5; i++) { // Mencoba memuat 5 data pertama
+                    const r = await contract.methods.rides(i).call();
+                    const statusNames = ["Requested", "Accepted", "Funded", "Completed", "Finalized", "Cancelled"];
+                    html += `<div class='card'>Ride ID: ${i} | Status: <span class='status'>${statusNames[r.status]}</span><br>
+                            <button onclick="accept(${i})">Accept</button>
+                            <button onclick="fund(${i}, '${r.amount}')">Fund</button>
+                            <button onclick="confirm(${i})">Confirm</button></div>`;
+                }
+            } catch(e) { console.log("Akhir dari daftar pesanan."); }
+            document.getElementById('rideList').innerHTML = html;
+        }
+
+        async function accept(id) {
+            const accounts = await web3.eth.getAccounts();
+            await contract.methods.acceptRide(id).send({ from: accounts[0] });
+            alert("Pesanan Diterima!");
+        }
+
+        async function fund(id, amount) {
+            const accounts = await web3.eth.getAccounts();
+            await contract.methods.fundRide(id).send({ from: accounts[0], value: amount });
+            alert("Pembayaran Escrow Berhasil!");
+        }
+
+        async function confirm(id) {
+            const accounts = await web3.eth.getAccounts();
+            await contract.methods.confirmArrival(id).send({ from: accounts[0] });
+            alert("Dana Terkirim ke Driver!");
+        }
+    </script>
+</body>
+</html>
